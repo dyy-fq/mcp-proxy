@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  mcp-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-proxy
+    ports:
+      - "3000:3000"  # MCP server port
+      - "8080:8080"  # Health check / metrics port
+    environment:
+      - NODE_ENV=production
+      - LOG_LEVEL=info
+      # Add your service tokens here or use .env file
+      - USER_SERVICE_TOKEN=${USER_SERVICE_TOKEN}
+      - PAYMENT_API_KEY=${PAYMENT_API_KEY}
+      - ANALYTICS_CLIENT_SECRET=${ANALYTICS_CLIENT_SECRET}
+    volumes:
+      - ./config:/app/config:ro
+      - ./logs:/app/logs
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    depends_on:
+      - redis
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:8080/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: mcp-proxy-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    networks:
+      - mcp-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+networks:
+  mcp-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local

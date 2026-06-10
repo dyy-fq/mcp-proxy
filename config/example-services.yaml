@@ -1,0 +1,339 @@
+version: "1.0"
+
+# Global settings
+settings:
+  log_level: "info"
+  metrics_enabled: true
+  health_check_port: 8080
+  mcp_server_port: 3000
+
+# Service definitions
+services:
+  # Example user service
+  - name: "user_service"
+    description: "User management service"
+    base_url: "https://api.example.com/v1/users"
+    
+    # Authentication configuration
+    auth:
+      type: "bearer"
+      config:
+        token_env: "USER_SERVICE_TOKEN"
+    
+    # Circuit breaker configuration
+    circuit_breaker:
+      enabled: true
+      timeout: 3000              # 3 seconds
+      error_threshold: 50        # Open circuit at 50% error rate
+      reset_timeout: 30000       # Try to close after 30 seconds
+      volume_threshold: 10       # Minimum 10 requests before calculating error rate
+    
+    # Rate limiting configuration
+    rate_limit:
+      enabled: true
+      max_requests: 100          # 100 requests
+      window: 60000              # per minute
+      strategy: "sliding_window"
+    
+    # Access control configuration
+    access_control:
+      enabled: true
+      allowed_roles: ["admin", "user"]
+      required_permissions: ["read:users"]
+    
+    # Custom headers
+    headers:
+      X-API-Version: "1.0"
+    
+    # Request timeout
+    timeout: 5000
+    
+    # Retry configuration
+    retry:
+      enabled: true
+      max_attempts: 3
+      backoff_ms: 1000
+    
+    # Tool definitions
+    tools:
+      - name: "get_user"
+        description: "Retrieve user information by ID"
+        method: "GET"
+        path: "/{user_id}"
+        
+        parameters:
+          - name: "user_id"
+            type: "string"
+            required: true
+            description: "Unique user identifier"
+            in: "path"
+            validation:
+              pattern: "^[a-zA-Z0-9-]+$"
+              min_length: 1
+              max_length: 50
+        
+        response:
+          success_codes: [200]
+          error_codes: [404, 500]
+          transform: "json"
+      
+      - name: "list_users"
+        description: "List all users with optional filtering"
+        method: "GET"
+        path: "/"
+        
+        parameters:
+          - name: "page"
+            type: "number"
+            required: false
+            description: "Page number for pagination"
+            in: "query"
+            default: 1
+            validation:
+              minimum: 1
+          
+          - name: "limit"
+            type: "number"
+            required: false
+            description: "Number of users per page"
+            in: "query"
+            default: 10
+            validation:
+              minimum: 1
+              maximum: 100
+          
+          - name: "status"
+            type: "string"
+            required: false
+            description: "Filter by user status"
+            in: "query"
+            validation:
+              enum: ["active", "inactive", "pending"]
+        
+        response:
+          success_codes: [200]
+          transform: "json"
+      
+      - name: "create_user"
+        description: "Create a new user account"
+        method: "POST"
+        path: "/"
+        
+        access_control:
+          enabled: true
+          required_permissions: ["write:users"]
+        
+        parameters:
+          - name: "username"
+            type: "string"
+            required: true
+            description: "Username for the new account"
+            in: "body"
+            validation:
+              min_length: 3
+              max_length: 50
+              pattern: "^[a-zA-Z0-9_]+$"
+          
+          - name: "email"
+            type: "string"
+            required: true
+            description: "Email address"
+            in: "body"
+            validation:
+              format: "email"
+          
+          - name: "full_name"
+            type: "string"
+            required: true
+            description: "Full name of the user"
+            in: "body"
+            validation:
+              min_length: 1
+              max_length: 100
+        
+        request_body:
+          content_type: "application/json"
+          template: |
+            {
+              "username": "{{username}}",
+              "email": "{{email}}",
+              "full_name": "{{full_name}}",
+              "created_at": "{{$timestamp}}"
+            }
+        
+        response:
+          success_codes: [201]
+          error_codes: [400, 409]
+          transform: "json"
+      
+      - name: "update_user"
+        description: "Update user information"
+        method: "PUT"
+        path: "/{user_id}"
+        
+        access_control:
+          enabled: true
+          required_permissions: ["write:users"]
+        
+        parameters:
+          - name: "user_id"
+            type: "string"
+            required: true
+            description: "User ID to update"
+            in: "path"
+          
+          - name: "email"
+            type: "string"
+            required: false
+            description: "New email address"
+            in: "body"
+            validation:
+              format: "email"
+          
+          - name: "full_name"
+            type: "string"
+            required: false
+            description: "New full name"
+            in: "body"
+        
+        request_body:
+          content_type: "application/json"
+        
+        response:
+          success_codes: [200]
+          error_codes: [400, 404]
+          transform: "json"
+      
+      - name: "delete_user"
+        description: "Delete a user account"
+        method: "DELETE"
+        path: "/{user_id}"
+        
+        access_control:
+          enabled: true
+          allowed_roles: ["admin"]
+          required_permissions: ["delete:users"]
+        
+        parameters:
+          - name: "user_id"
+            type: "string"
+            required: true
+            description: "User ID to delete"
+            in: "path"
+        
+        response:
+          success_codes: [204]
+          error_codes: [404, 403]
+
+  # Example payment service with API key auth
+  - name: "payment_service"
+    description: "Payment processing service"
+    base_url: "https://api.payments.example.com/v2"
+    
+    auth:
+      type: "api_key"
+      config:
+        key_env: "PAYMENT_API_KEY"
+        header_name: "X-Payment-API-Key"
+    
+    circuit_breaker:
+      enabled: true
+      timeout: 5000
+      error_threshold: 30
+      reset_timeout: 60000
+      volume_threshold: 5
+    
+    rate_limit:
+      enabled: true
+      max_requests: 50
+      window: 60000
+      strategy: "token_bucket"
+    
+    tools:
+      - name: "create_payment"
+        description: "Process a payment transaction"
+        method: "POST"
+        path: "/payments"
+        
+        access_control:
+          enabled: true
+          required_permissions: ["process:payments"]
+        
+        parameters:
+          - name: "amount"
+            type: "number"
+            required: true
+            description: "Payment amount in cents"
+            in: "body"
+            validation:
+              minimum: 1
+          
+          - name: "currency"
+            type: "string"
+            required: true
+            description: "Currency code"
+            in: "body"
+            validation:
+              enum: ["USD", "EUR", "GBP"]
+          
+          - name: "customer_id"
+            type: "string"
+            required: true
+            description: "Customer identifier"
+            in: "body"
+        
+        request_body:
+          content_type: "application/json"
+        
+        response:
+          success_codes: [200, 201]
+          error_codes: [400, 402, 500]
+          transform: "json"
+        
+        timeout: 10000  # Override service timeout for this tool
+
+  # Example service with OAuth2
+  - name: "analytics_service"
+    description: "Analytics and reporting service"
+    base_url: "https://analytics.example.com/api"
+    
+    auth:
+      type: "oauth2"
+      config:
+        client_id: "analytics_client"
+        client_secret_env: "ANALYTICS_CLIENT_SECRET"
+        token_url: "https://auth.example.com/oauth/token"
+        scope: "analytics:read analytics:write"
+    
+    circuit_breaker:
+      enabled: true
+      timeout: 10000
+      error_threshold: 40
+      reset_timeout: 45000
+      volume_threshold: 8
+    
+    tools:
+      - name: "get_report"
+        description: "Generate analytics report"
+        method: "GET"
+        path: "/reports/{report_id}"
+        
+        parameters:
+          - name: "report_id"
+            type: "string"
+            required: true
+            description: "Report identifier"
+            in: "path"
+          
+          - name: "format"
+            type: "string"
+            required: false
+            description: "Report format"
+            in: "query"
+            default: "json"
+            validation:
+              enum: ["json", "csv", "pdf"]
+        
+        response:
+          success_codes: [200]
+          transform: "json"
